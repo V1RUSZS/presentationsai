@@ -11,8 +11,11 @@
   "dependencies": {
     "@electric-sql/pglite": "0.3.14",
     "drizzle-orm": "0.45.2",
+    "html2canvas-pro": "^1.5.8",
+    "jspdf": "^2.5.2",
     "next": "16.4.6",
     "pg": "^8.20.0",
+    "pptxgenjs": "^4.0.1",
     "react": "19.2.6",
     "react-dom": "19.2.6"
   },

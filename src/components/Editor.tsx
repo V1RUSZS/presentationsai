@@ -7,6 +7,9 @@ import { applyActions, newSlide, uid } from "@/lib/actions";
 import { FONT_KEYS, FONT_LABELS, LAYOUT_KEYS, LAYOUT_LABELS, STYLE_KEYS, STYLE_LABELS, sanitizeTheme } from "@/lib/theme";
 import { ChatPanel } from "./ChatPanel";
 import { SlideFrame } from "./SlideView";
+import { exportPptx } from "@/lib/exportPptx";
+import { exportPdf } from "@/lib/exportPdf";
+import { isTouchDevice, triggerDownload } from "@/lib/download";
 
 type Tab = "chat" | "slide" | "style";
 
@@ -294,6 +297,34 @@ export default function Editor({ initial }: { initial: Project }) {
     flash("Изменения отменены");
   };
 
+  const [exportBusy, setExportBusy] = useState<string | null>(null);
+  const [ready, setReady] = useState<{ url: string; name: string; note?: string } | null>(null);
+  const runExport = async (kindOut: "pdf" | "pptx") => {
+    if (exportBusy) return;
+    setReady(null);
+    setExportBusy(kindOut === "pdf" ? "Готовлю PDF…" : "Готовлю PPTX…");
+    try {
+      const d = docRef.current;
+      const r =
+        kindOut === "pdf"
+          ? await exportPdf(d, initial.kind, (n, total) => setExportBusy(`PDF: слайд ${n} из ${total}…`))
+          : await exportPptx(d, initial.kind);
+      const note = "skippedImages" in r && r.skippedImages ? `Не удалось добавить картинок: ${r.skippedImages}.` : undefined;
+      if (isTouchDevice()) {
+        // на телефоне ссылку нужно нажать самому: так загрузка работает надёжнее всего
+        setReady({ url: URL.createObjectURL(r.blob), name: r.name, note });
+      } else {
+        triggerDownload(r.blob, r.name);
+        if (note) setReady({ url: "", name: r.name, note });
+      }
+    } catch (e) {
+      console.error(e);
+      setReady({ url: "", name: "", note: "Не удалось создать файл. Попробуйте ещё раз." });
+    } finally {
+      setExportBusy(null);
+    }
+  };
+
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(`${location.origin}/p/${initial.id}/view`);
@@ -330,9 +361,32 @@ export default function Editor({ initial }: { initial: Project }) {
           <button onClick={undo} disabled={!past.current.length} className="rounded-lg px-2.5 py-1.5 text-sm ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-35" title="Отменить (Ctrl+Z)">↶</button>
           <button onClick={redo} disabled={!future.current.length} className="rounded-lg px-2.5 py-1.5 text-sm ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-35" title="Вернуть (Ctrl+Y)">↷</button>
           <button onClick={copyLink} className="rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-200 hover:bg-slate-50">🔗 Поделиться</button>
+          <button onClick={() => runExport("pdf")} disabled={!!exportBusy} className="rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50" title="Скачать PDF">
+            📄 PDF
+          </button>
+          <button onClick={() => runExport("pptx")} disabled={!!exportBusy} className="rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50" title="Скачать файл для PowerPoint">
+            📥 PPTX
+          </button>
           <Link href={`/p/${initial.id}/view`} target="_blank" className="rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-1.5 text-sm font-bold text-white hover:brightness-110">▶ {isTour ? "Начать тур" : "Показ"}</Link>
         </div>
       </header>
+      {exportBusy && (
+        <div className="no-print fixed inset-x-3 bottom-4 z-50 mx-auto max-w-sm rounded-2xl bg-slate-900 px-4 py-3 text-center text-sm font-medium text-white shadow-xl">{exportBusy}</div>
+      )}
+      {ready && !exportBusy && (
+        <div className="no-print fixed inset-x-3 bottom-4 z-50 mx-auto max-w-sm rounded-2xl bg-white p-4 shadow-2xl ring-1 ring-slate-200">
+          {ready.url ? (
+            <>
+              <p className="mb-2 text-sm font-semibold text-slate-800">Файл готов</p>
+              <a href={ready.url} download={ready.name} className="block rounded-xl bg-violet-600 px-4 py-3 text-center text-sm font-bold text-white">
+                ⬇ Скачать {ready.name}
+              </a>
+            </>
+          ) : null}
+          {ready.note && <p className="mt-2 text-xs text-slate-600">{ready.note}</p>}
+          <button onClick={() => setReady(null)} className="mt-2 w-full text-center text-xs text-slate-500">Закрыть</button>
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Список слайдов */}
